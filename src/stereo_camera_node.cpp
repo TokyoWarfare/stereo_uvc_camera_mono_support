@@ -45,6 +45,9 @@ StereoCameraNode::StereoCameraNode(NodePtr& main_node, NodePtr& private_node)
 	private_node_->declare_parameter<bool>("enable_rectification", enable_rectification_);
 	private_node_->declare_parameter<bool>("show_rectification_visual", show_rectification_visual_);
 	private_node_->declare_parameter<bool>("monocular", monocular_);
+	private_node_->declare_parameter<bool>("gnss_log_enabled", false);
+	private_node_->declare_parameter<bool>("use_gnss_time", false);
+
 
     
     get_param(private_node_, "device_index", device_index_);
@@ -64,13 +67,28 @@ StereoCameraNode::StereoCameraNode(NodePtr& main_node, NodePtr& private_node)
     get_param(private_node_, "enable_rectification", enable_rectification_);
     get_param(private_node_, "show_rectification_visual", show_rectification_visual_);
     get_param(private_node_, "monocular", monocular_);    
-    
+    get_param(private_node_, "gnss_log_enabled", gnss_log_enabled_);
+    get_param(private_node_, "use_gnss_time", use_gnss_time_);
+
+
     //Monocular mode    
     if (monocular_) {
     enable_rectification_ = false;
     show_rectification_visual_ = false;
     logInfo("Monocular mode enabled: rectification and visualization disabled.");
     }
+    
+	// Suscribe to GNSS topic
+	rclcpp::QoS qos(10);
+	qos.reliable();
+
+	navsat_sub_ = node_->create_subscription<sensor_msgs::msg::NavSatFix>(
+		"/navsatfix", qos,
+		std::bind(&StereoCameraNode::navsatCallback, this, std::placeholders::_1)
+	);
+
+	// Log justo después de crear la suscripción
+	logInfo("Waiting for GNSS messages on /navsatfix...");
 
 
     // Get package path for calibration files
@@ -188,6 +206,34 @@ void StereoCameraNode::timerCallback() {
         logWarn("Camera not open!");
     }
 }
+
+void StereoCameraNode::navsatCallback(const sensor_msgs::msg::NavSatFix::SharedPtr msg)
+{
+    last_gnss_stamp_ = msg->header.stamp;
+    gnss_stamp_valid_ = true;
+
+    // Guardar tiempo real GNSS
+    gnss_last_real_time_ = msg->header.stamp;
+
+    // Guardar tiempo de sistema cuando llegó
+    gnss_last_update_system_ = now();
+
+    // Inicializar el reloj virtual la primera vez
+    if (!gnss_first_fix_logged_) {
+        gnss_virtual_time_ = gnss_last_real_time_;
+        logInfo("GNSS LOCK ACQUIRED — first valid timestamp received");
+        gnss_first_fix_logged_ = true;
+    }
+
+	if (gnss_log_enabled_) {
+		logInfo("GNSS time: " +
+			std::to_string(msg->header.stamp.sec) + "." +
+			std::to_string(msg->header.stamp.nanosec));
+		}
+}
+
+
+
 
 void StereoCameraNode::logInfo(const std::string& msg) {
     log_info(node_, msg);

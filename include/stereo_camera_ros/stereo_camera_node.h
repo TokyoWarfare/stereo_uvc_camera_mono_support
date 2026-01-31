@@ -11,6 +11,10 @@
 
 #include "stereo_camera_ros/stereo_camera.hpp"
 
+//for gnss timestamp
+#include <sensor_msgs/msg/nav_sat_fix.hpp>
+
+
 using namespace ros_compat;
 
 // Frame packet structure to hold frame data and metadata
@@ -106,6 +110,10 @@ private:
     void processFrames();
     void publishFrame(const FramePacket& packet);
     
+    // Virtual GNSS clock update
+    void updateVirtualGnssClock();
+
+    
     // Stereo rectification methods
     bool initRectificationMaps();
     void publishRectifiedImages(const cv::Mat& left, const cv::Mat& right, 
@@ -121,6 +129,31 @@ private:
     void logWarn(const std::string& msg);
     void logError(const std::string& msg);
     void logDebug(const std::string& msg);
+    
+    bool gnss_log_enabled_ = false;
+    
+    //GNSS timestamping vars
+    bool gnss_first_fix_logged_ = false;
+
+    bool use_gnss_time_ = true;
+	rclcpp::Time last_gnss_stamp_;
+	bool gnss_stamp_valid_ = false;
+	
+	// GNSS virtual clock
+	rclcpp::Time gnss_virtual_time_;        // tiempo interpolado
+	rclcpp::Time gnss_last_real_time_;      // último GNSS real recibido
+	rclcpp::Time gnss_last_update_system_;  // tiempo de sistema cuando llegó el último GNSS
+
+	int virtual_print_counter_ = 0;         // contador de frames
+	int virtual_print_every_ = 30;          // imprimir cada 30 frames
+	
+	// GNSS MISC
+		
+	rclcpp::Subscription<sensor_msgs::msg::NavSatFix>::SharedPtr navsat_sub_;
+
+	void navsatCallback(const sensor_msgs::msg::NavSatFix::SharedPtr msg);
+
+    
 };
 
 #endif // STEREO_CAMERA_NODE_H

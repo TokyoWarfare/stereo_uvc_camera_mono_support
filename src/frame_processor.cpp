@@ -304,7 +304,44 @@ void StereoCameraNode::processFrames() {
     logInfo("Frame processing thread stopped");
 }
 
+
+void StereoCameraNode::updateVirtualGnssClock()
+{
+    if (!gnss_stamp_valid_) return;
+
+    // Tiempo actual del sistema
+    rclcpp::Time now_sys = now();
+
+    // Delta desde el último GNSS real
+    rclcpp::Duration dt = now_sys - gnss_last_update_system_;
+
+    // Avanzar el reloj virtual
+    gnss_virtual_time_ = gnss_last_real_time_ + dt;
+}
+
+
 void StereoCameraNode::publishFrame(const FramePacket& packet) {
+	
+	if(use_gnss_time_ )
+	{
+		// Actualizar reloj virtual
+		updateVirtualGnssClock();
+
+		// Virtual clock print
+		virtual_print_counter_++;
+		if (virtual_print_counter_ >= virtual_print_every_) {
+			virtual_print_counter_ = 0;
+
+		if (gnss_log_enabled_) {
+			logInfo("Virtual GNSS time: sec=" + std::to_string(gnss_virtual_time_.seconds()) +
+					" nsec=" + std::to_string(gnss_virtual_time_.nanoseconds()));
+
+			}
+		}
+	}
+	
+	rclcpp::Time stamp = use_gnss_time_ ? gnss_virtual_time_ : packet.capture_time;
+	
     // Check image validity
     if (!monocular_){
 		if (packet.left_image.empty() || packet.right_image.empty()) {
@@ -329,9 +366,9 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
     }
     
     // Set timestamp and frame ID
-    left_info->header.stamp = packet.capture_time;
+    left_info->header.stamp = stamp;
     left_info->header.frame_id = left_frame_id_;
-    right_info->header.stamp = packet.capture_time;
+    right_info->header.stamp = stamp;
     right_info->header.frame_id = right_frame_id_;
     
 	// =========================
@@ -341,8 +378,8 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
 		try {
 			cv_bridge::CvImage mono_bridge;
 			mono_bridge.encoding = "bgr8";
-			mono_bridge.image = packet.left_image;
-			mono_bridge.header.stamp = packet.capture_time;
+			mono_bridge.image = packet.left_image;			
+			mono_bridge.header.stamp = stamp;			
 			mono_bridge.header.frame_id = left_frame_id_;
 
 			ImagePtr mono_msg = mono_bridge.toImageMsg();
@@ -365,7 +402,7 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
 			cv_bridge::CvImage left_img_bridge;
 			left_img_bridge.encoding = "bgr8";
 			left_img_bridge.image = packet.left_image;
-			left_img_bridge.header.stamp = packet.capture_time;
+			left_img_bridge.header.stamp = stamp; 
 			left_img_bridge.header.frame_id = left_frame_id_;
 			
 			// Publish image
@@ -389,8 +426,8 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
 			// Convert OpenCV image to ROS message
 			cv_bridge::CvImage right_img_bridge;
 			right_img_bridge.encoding = "bgr8";
-			right_img_bridge.image = packet.right_image;
-			right_img_bridge.header.stamp = packet.capture_time;
+			right_img_bridge.image = packet.right_image;			
+			right_img_bridge.header.stamp = stamp;				
 			right_img_bridge.header.frame_id = right_frame_id_;
 			
 			// Publish image
@@ -411,8 +448,9 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
 		
 		// Publish rectified images if enabled
 		if (enable_rectification_) {
-			publishRectifiedImages(packet.left_image, packet.right_image, 
-								  packet.capture_time, left_frame_id_, right_frame_id_);
+
+			publishRectifiedImages(packet.left_image, packet.right_image, stamp, left_frame_id_, right_frame_id_);
+					
 		}
 	}
 
