@@ -143,15 +143,25 @@ private:
 	rclcpp::Time gnss_virtual_time_;        // tiempo interpolado
 	rclcpp::Time gnss_last_real_time_;      // último GNSS real recibido
 	rclcpp::Time gnss_last_update_system_;  // tiempo de sistema cuando llegó el último GNSS
+	
+	// Compressed publish
+	rclcpp::Publisher<sensor_msgs::msg::CompressedImage>::SharedPtr left_compressed_pub_;
+	rclcpp::Publisher<sensor_msgs::msg::CompressedImage>::SharedPtr right_compressed_pub_;
+	rclcpp::Publisher<sensor_msgs::msg::CompressedImage>::SharedPtr mono_compressed_pub_;
+
 
 	int virtual_print_counter_ = 0;         // contador de frames
 	int virtual_print_every_ = 30;          // imprimir cada 30 frames
 	
-	// GNSS MISC
-		
+	// GNSS MISC		
 	rclcpp::Subscription<sensor_msgs::msg::NavSatFix>::SharedPtr navsat_sub_;
-
 	void navsatCallback(const sensor_msgs::msg::NavSatFix::SharedPtr msg);
+	
+	//NEW VARS MISC
+	bool publish_compressed_ = false;	
+	bool consider_internal_delays_ = false;
+
+
 
     
 };

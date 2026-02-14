@@ -342,6 +342,24 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
 	
 	rclcpp::Time stamp = use_gnss_time_ ? gnss_virtual_time_ : packet.capture_time;
 	
+	
+	// FACTOR PROCESSING DELAYS
+	if (consider_internal_delays_) {
+
+		// Delay cámara → PC
+		rclcpp::Duration delay_camera = packet.receive_time - packet.capture_time;
+
+		// Delay PC → ROS2
+		rclcpp::Duration delay_pc = now() - packet.receive_time;
+
+		// Delay total
+		rclcpp::Duration total_delay = delay_camera + delay_pc;
+
+		// Ajustar timestamp publicado
+		stamp = stamp + total_delay;		
+	}
+
+	
     // Check image validity
     if (!monocular_){
 		if (packet.left_image.empty() || packet.right_image.empty()) {
@@ -373,20 +391,35 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
     
 	// =========================
 	// MONOCULAR MODE
-	// =========================
+	// =========================	
 	if (monocular_) {
 		try {
-			cv_bridge::CvImage mono_bridge;
-			mono_bridge.encoding = "bgr8";
-			mono_bridge.image = packet.left_image;			
-			mono_bridge.header.stamp = stamp;			
-			mono_bridge.header.frame_id = left_frame_id_;
+			if (publish_compressed_) {
+				// --- COMPRESSED VERSION ---
+				sensor_msgs::msg::CompressedImage msg;
+				msg.header.stamp = stamp;
+				msg.header.frame_id = left_frame_id_;
+				msg.format = "jpeg";
 
-			ImagePtr mono_msg = mono_bridge.toImageMsg();
-			publish(mono_img_pub_, *mono_msg);
+				// Encode cv::Mat -> JPEG
+				std::vector<int> params = { cv::IMWRITE_JPEG_QUALITY, 95 };
+				cv::imencode(".jpg", packet.left_image, msg.data, params);
+
+				mono_compressed_pub_->publish(msg);
+
+			} else {
+				// --- RAW VERSION ---
+				cv_bridge::CvImage mono_bridge;
+				mono_bridge.encoding = "bgr8";
+				mono_bridge.image = packet.left_image;
+				mono_bridge.header.stamp = stamp;
+				mono_bridge.header.frame_id = left_frame_id_;
+
+				ImagePtr mono_msg = mono_bridge.toImageMsg();
+				publish(mono_img_pub_, *mono_msg);
+			}
 
 			// No publicar camera_info en monocular
-			
 		}
 		catch (const std::exception& e) {
 			logError("Exception in monocular mode: " + std::string(e.what()));
@@ -394,8 +427,13 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
 		}
 	}
 
+
+	// =========================
+	// STEREO MODE 
+	// =========================
 	else{
-    
+		
+		//LEFT
 		// Process and publish left camera image and info
 		try {
 			// Convert OpenCV image to ROS message
@@ -404,15 +442,30 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
 			left_img_bridge.image = packet.left_image;
 			left_img_bridge.header.stamp = stamp; 
 			left_img_bridge.header.frame_id = left_frame_id_;
-			
+
 			// Publish image
 			try {
-				ImagePtr left_img_msg = left_img_bridge.toImageMsg();
-				publish(left_img_pub_, *left_img_msg);
+				if (publish_compressed_) {
+					// --- COMPRESSED VERSION ---
+					sensor_msgs::msg::CompressedImage msg;
+					msg.header.stamp = stamp;
+					msg.header.frame_id = left_frame_id_;
+					msg.format = "jpeg";
+
+					// Encode cv::Mat -> JPEG
+					std::vector<int> params = { cv::IMWRITE_JPEG_QUALITY, 95 };
+					cv::imencode(".jpg", packet.left_image, msg.data, params);
+
+					left_compressed_pub_->publish(msg);
+				} else {
+					// --- RAW VERSION ---
+					ImagePtr left_img_msg = left_img_bridge.toImageMsg();
+					publish(left_img_pub_, *left_img_msg);
+				}
 			} catch (const std::exception& e) {
 				logError("Exception publishing left image: " + std::string(e.what()));
 			}
-			
+
 			// Publish camera info
 			publish(left_info_pub_, *left_info);
 		} catch (const cv::Exception& e) {
@@ -420,31 +473,7 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
 		} catch (const std::exception& e) {
 			logError("Exception processing left image: " + std::string(e.what()));
 		}
-		
-		// Process and publish right camera image and info
-		try {
-			// Convert OpenCV image to ROS message
-			cv_bridge::CvImage right_img_bridge;
-			right_img_bridge.encoding = "bgr8";
-			right_img_bridge.image = packet.right_image;			
-			right_img_bridge.header.stamp = stamp;				
-			right_img_bridge.header.frame_id = right_frame_id_;
-			
-			// Publish image
-			try {
-				ImagePtr right_img_msg = right_img_bridge.toImageMsg();
-				publish(right_img_pub_, *right_img_msg);
-			} catch (const std::exception& e) {
-				logError("Exception publishing right image: " + std::string(e.what()));
-			}
-			
-			// Publish camera info
-			publish(right_info_pub_, *right_info);
-		} catch (const cv::Exception& e) {
-			logError("OpenCV exception processing right image: " + std::string(e.what()));
-		} catch (const std::exception& e) {
-			logError("Exception processing right image: " + std::string(e.what()));
-		}
+
 		
 		// Publish rectified images if enabled
 		if (enable_rectification_) {
@@ -452,6 +481,47 @@ void StereoCameraNode::publishFrame(const FramePacket& packet) {
 			publishRectifiedImages(packet.left_image, packet.right_image, stamp, left_frame_id_, right_frame_id_);
 					
 		}
+		
+		
+		//RIGHT
+		// Process and publish right camera image and info
+		try {
+			cv_bridge::CvImage right_img_bridge;
+			right_img_bridge.encoding = "bgr8";
+			right_img_bridge.image = packet.right_image;
+			right_img_bridge.header.stamp = stamp;
+			right_img_bridge.header.frame_id = right_frame_id_;
+
+			try {
+				if (publish_compressed_) {
+					// --- COMPRESSED VERSION ---
+					sensor_msgs::msg::CompressedImage msg;
+					msg.header.stamp = stamp;
+					msg.header.frame_id = right_frame_id_;
+					msg.format = "jpeg";
+
+					std::vector<int> params = { cv::IMWRITE_JPEG_QUALITY, 95 };
+					cv::imencode(".jpg", packet.right_image, msg.data, params);
+
+					right_compressed_pub_->publish(msg);
+				} else {
+					// --- RAW VERSION ---
+					ImagePtr right_img_msg = right_img_bridge.toImageMsg();
+					publish(right_img_pub_, *right_img_msg);
+				}
+			} catch (const std::exception& e) {
+				logError("Exception publishing right image: " + std::string(e.what()));
+			}
+
+			publish(right_info_pub_, *right_info);
+		}
+		catch (const cv::Exception& e) {
+			logError("OpenCV exception processing right image: " + std::string(e.what()));
+		}
+		catch (const std::exception& e) {
+			logError("Exception processing right image: " + std::string(e.what()));
+		}	
+		
 	}
 
     // Statistics: ROS publishing frame rate, recent publishing delay, and delay for each frame now()-receive_time

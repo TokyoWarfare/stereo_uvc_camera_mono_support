@@ -185,7 +185,12 @@ inline void log_debug(const NodePtr&, const std::string& message) {
 #ifdef USE_ROS2
 template<typename T>
 inline Publisher<T> create_publisher(NodePtr node, const std::string& topic, int queue_size) {
-    return node->create_publisher<T>(topic, queue_size);
+rclcpp::QoS qos = rclcpp::QoS(rclcpp::KeepLast(queue_size))
+                      .best_effort()
+                      .durability_volatile();
+
+return node->create_publisher<T>(topic, qos);
+
 }
 #else
 template<typename T>
@@ -197,7 +202,11 @@ inline Publisher<T> create_publisher(NodePtr& node, const std::string& topic, in
 // Create image publisher
 #ifdef USE_ROS2
 inline ImagePublisher create_image_publisher(NodePtr node, const std::string& topic, int queue_size) {
-    return node->create_publisher<sensor_msgs::msg::Image>(topic, queue_size);
+    rclcpp::QoS qos = rclcpp::QoS(rclcpp::KeepLast(queue_size))
+                        .best_effort()
+                        .durability_volatile();
+
+    return node->create_publisher<sensor_msgs::msg::Image>(topic, qos);
 }
 #else
 inline ImagePublisher create_image_publisher(NodePtr& node, const std::string& topic, int queue_size) {
@@ -205,6 +214,7 @@ inline ImagePublisher create_image_publisher(NodePtr& node, const std::string& t
     return it.advertise(topic, queue_size);
 }
 #endif
+
 
 // Publish message
 #ifdef USE_ROS2

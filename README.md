@@ -2,7 +2,11 @@
 
 [简体中文](README.md) | English
 ////////////////////////////////////////////////////////////////////////////////////////////////
-CHANGES VS MASTER--> GNSS TIEMSTAMP, both in monocular & stereo 
+CHANGES VS MASTER
+
+--> output compression option
+--> factor processing delays from frame capture till frame publishing
+--> GNSS TIEMSTAMP, both in monocular & stereo 
 FOR USE MONOCULAR DRIVER WITHOUT GNNS SUPPORT USE THE MASTER BRANCH.
 
 GNSS TIMESTAMP IS AQUIRED FROM /NavSatFix Ros2 topic. 
@@ -27,7 +31,8 @@ ros2 run stereo_camera_ros stereo_camera_node \
   -p monocular:=true\
   -p gnss_log_enabled:=true
   -p use_gnss_time_:=true
-
+  -p publish_compressed:=true
+  -p consider_internal_delays:=true
 *AS OF NOW,
 
 -p enable_rectification:=false

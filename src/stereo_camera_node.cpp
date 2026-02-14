@@ -47,7 +47,8 @@ StereoCameraNode::StereoCameraNode(NodePtr& main_node, NodePtr& private_node)
 	private_node_->declare_parameter<bool>("monocular", monocular_);
 	private_node_->declare_parameter<bool>("gnss_log_enabled", false);
 	private_node_->declare_parameter<bool>("use_gnss_time", false);
-
+	private_node_->declare_parameter<bool>("publish_compressed", false);
+	private_node_->declare_parameter<bool>("consider_internal_delays", false);
 
     
     get_param(private_node_, "device_index", device_index_);
@@ -69,6 +70,9 @@ StereoCameraNode::StereoCameraNode(NodePtr& main_node, NodePtr& private_node)
     get_param(private_node_, "monocular", monocular_);    
     get_param(private_node_, "gnss_log_enabled", gnss_log_enabled_);
     get_param(private_node_, "use_gnss_time", use_gnss_time_);
+    get_param(private_node_, "publish_compressed", publish_compressed_);
+    get_param(private_node_, "consider_internal_delays", consider_internal_delays_);
+    
 
 
     //Monocular mode    
@@ -116,19 +120,43 @@ StereoCameraNode::StereoCameraNode(NodePtr& main_node, NodePtr& private_node)
     right_camera_info_manager_ = std::make_shared<CameraInfoManager>(
         right_camera_node, right_camera_name_, right_camera_info_url_);
     
+    //STEREO
     if (!monocular_) {    
-	// Set image publishers
-    left_img_pub_ = create_image_publisher(private_node_, left_image_topic_, 1);
-    right_img_pub_ = create_image_publisher(private_node_, right_image_topic_, 1);
-        
-    // Set camera info publishers
-    left_info_pub_ = create_publisher<CameraInfo>(private_node_, "left/camera_info", 1);
-    right_info_pub_ = create_publisher<CameraInfo>(private_node_, "right/camera_info", 1); 
+		
+		if (publish_compressed_) { // Publicar solo comprimido				
+		 left_compressed_pub_ = private_node_->create_publisher<sensor_msgs::msg::CompressedImage>(
+			left_image_topic_ + "/compressed", rclcpp::QoS(1).best_effort().durability_volatile());
+			
+		right_compressed_pub_ = private_node_->create_publisher<sensor_msgs::msg::CompressedImage>(
+			right_image_topic_ + "/compressed", rclcpp::QoS(1).best_effort().durability_volatile());
+			
+		logInfo("Publishing COMPRESSED stereo images"); 
+		
+		} else {	//RAW UNCOMPRESSED IMAGE PUBLISHERS
+		
+		// Set image publishers
+		left_img_pub_ = create_image_publisher(private_node_, left_image_topic_, 1);
+		right_img_pub_ = create_image_publisher(private_node_, right_image_topic_, 1);
+		}
+			
+		// Set camera info publishers (allways RAW)
+		left_info_pub_ = create_publisher<CameraInfo>(private_node_, "left/camera_info", 1);
+		right_info_pub_ = create_publisher<CameraInfo>(private_node_, "right/camera_info", 1); 
 	}
 	
-	else{
-    // Mono Publishers
-    mono_img_pub_ = create_image_publisher(private_node_, "camera/image_raw", 1);
+	
+	// MONOCULAR Publishers
+	else{		
+		 if (publish_compressed_) {
+			  mono_compressed_pub_ = private_node_->create_publisher<sensor_msgs::msg::CompressedImage>(
+				"camera/image_raw/compressed", rclcpp::QoS(1).best_effort().durability_volatile());
+			  
+			  logInfo("Publishing COMPRESSED monocular image");
+			  
+		} else {		
+			mono_img_pub_ = create_image_publisher(private_node_, "camera/image_raw", 1);
+			logInfo("Publishing RAW monocular image");
+		}
 	}
     
     // Initialize camera
@@ -137,11 +165,21 @@ StereoCameraNode::StereoCameraNode(NodePtr& main_node, NodePtr& private_node)
     camera_->setMonocularMode(monocular_);
     
     // Open camera
-    logInfo("Opening camera, parameters: width=" + std::to_string(width_) + 
-            ", height=" + std::to_string(height_) + 
-            ", fps=" + std::to_string(fps_) + 
-            ", mjpeg=" + (use_mjpeg_ ? "true" : "false") + 
-            ", device_index=" + std::to_string(device_index_));
+	logInfo(
+		"Opening camera with parameters:\n"
+		"  width=" + std::to_string(width_) + "\n"
+		"  height=" + std::to_string(height_) + "\n"
+		"  fps=" + std::to_string(fps_) + "\n"
+		"  mjpeg=" + std::string(use_mjpeg_ ? "true" : "false") + "\n"
+		"  device_index=" + std::to_string(device_index_) + "\n"
+		"  monocular=" + std::string(monocular_ ? "true" : "false") + "\n"
+		"  gnss_log_enabled=" + std::string(gnss_log_enabled_ ? "true" : "false") + "\n"
+		"  use_gnss_time=" + std::string(use_gnss_time_ ? "true" : "false") + "\n"
+		"  consider_internal_delays=" + std::string(consider_internal_delays_ ? "true" : "false") + "\n"
+		"  publish_compressed=" + std::string(publish_compressed_ ? "true" : "false")
+	);
+
+
     
     if (!camera_->openWithParams(width_, height_, fps_, use_mjpeg_, device_index_)) {
         logError("Cannot open camera!");
